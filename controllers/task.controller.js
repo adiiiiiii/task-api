@@ -1,3 +1,4 @@
+const { RETRYABLE_CODES } = require("../db/transaction");
 const {
   findAll,
   findById,
@@ -66,9 +67,11 @@ const createTask = async (req, res) => {
     return res.status(201).json(createdTask);
   } catch (error) {
     console.error(error.message);
-    return error.code === "TASK_LIMIT_REACHED"
-      ? res.status(409).json({ code: error.code, message: "Conflict" })
-      : res.status(500).json({ message: "Internal server error" });
+    return RETRYABLE_CODES.has(error.code)
+      ? res.status(503).json({ message: "Retry failed" })
+      : error.code === "TASK_LIMIT_REACHED"
+        ? res.status(409).json({ code: error.code, message: "Conflict" })
+        : res.status(500).json({ message: "Internal server error" });
   }
 };
 
