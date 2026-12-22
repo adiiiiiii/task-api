@@ -5,7 +5,7 @@ const findAll = async () => {
   return result.rows;
 };
 
-const findById = async (taskId) => {
+const findById = async (taskId, connection = pool) => {
   const result = await pool.query("SELECT * FROM tasks WHERE id=$1", [taskId]);
   return result.rows[0] ?? null;
 };
