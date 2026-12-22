@@ -1,3 +1,4 @@
+const { RETRYABLE_CODES } = require("../db/transaction");
 const {
   findAll,
   findById,
@@ -65,10 +66,18 @@ const createTask = async (req, res) => {
     const createdTask = await createTaskService(trimmedTitle);
     return res.status(201).json(createdTask);
   } catch (error) {
-    console.error(error.message);
-    return error.code === "TASK_LIMIT_REACHED"
-      ? res.status(409).json({ code: error.code, message: "Conflict" })
-      : res.status(500).json({ message: "Internal server error" });
+    if (error.code === "TASK_LIMIT_REACHED") {
+      console.info("POST /tasks: task limit reached");
+      return res
+        .status(409)
+        .json({ code: error.code, message: "Incomplete task limit reached" });
+    }
+    if (RETRYABLE_CODES.has(error.code)) {
+      console.warn("Service busy, please try again");
+      return res.status(503).json({ message: "Retry failed" });
+    }
+    console.error("Something is broken; alert on this", error);
+    return res.status(500).json({ message: "Internal server error" });
   }
 };
 
@@ -120,24 +129,26 @@ const updateTask = async (req, res) => {
 
     return res.status(200).json(updatedTask);
   } catch (error) {
-    if (error.code === "TASK_LIMIT_REACHED") {
-      return res.status(409).json({
-        code: error.code,
-        message: error.message,
-      });
-    }
-
     if (error.code === "TASK_NOT_FOUND") {
+      console.error("Task not found");
       return res.status(404).json({
-        message: "Task not found",
+        code: error.code,
+        message: "Task not found!",
       });
     }
 
-    console.error(error.message);
-
-    return res.status(500).json({
-      message: "Internal server error",
-    });
+    if (error.code === "TASK_LIMIT_REACHED") {
+      console.info("PATCH /tasks: task limit reached");
+      return res
+        .status(409)
+        .json({ code: error.code, message: "Incomplete task limit reached" });
+    }
+    if (RETRYABLE_CODES.has(error.code)) {
+      console.warn("Service busy, please try again");
+      return res.status(503).json({ message: "Retry failed" });
+    }
+    console.error("Something is broken; alert on this", error);
+    return res.status(500).json({ message: "Internal server error" });
   }
 };
 
