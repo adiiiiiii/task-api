@@ -6,17 +6,22 @@ const {
   updateTask,
   deleteTask,
 } = require("../controllers/task.controller");
+const {
+  validateTaskId,
+  validateCreateTask,
+  validateUpdateTask,
+} = require("../middleware/validate");
 
 const appRouter = express.Router();
 
 appRouter.get("/", getAllTasks);
 
-appRouter.get("/:id", getTaskById);
+appRouter.get("/:id", validateTaskId, getTaskById);
 
-appRouter.post("/", createTask);
+appRouter.post("/", validateCreateTask, createTask);
 
-appRouter.patch("/:id", updateTask);
+appRouter.patch("/:id", validateTaskId, validateUpdateTask, updateTask);
 
-appRouter.delete("/:id", deleteTask);
+appRouter.delete("/:id", validateTaskId, deleteTask);
 
 module.exports = appRouter;

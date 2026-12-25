@@ -40,7 +40,7 @@ const errorHandler = (err, req, res, next) => {
         message:
           err.type === "entity.parse.failed"
             ? "Incorrect JSON request"
-            : "Bad request",
+            : err.message,
       }
     : (known ?? INTERNAL_ERROR);
   // ③ Log for YOU: always method + URL + message; full error (with stack) only for 500s
