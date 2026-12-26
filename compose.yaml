@@ -1,0 +1,29 @@
+services:
+  task-db:
+    image: "postgres:17-alpine"
+    env_file: ".env.db"
+    volumes:
+      - task-db-data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taskuser -d taskdb"] # pg_isready, with your user and db
+      interval: 5s
+      retries: 5
+
+  api:
+    image: "node:22-alpine"
+    restart: unless-stopped
+    working_dir: "/app"
+    command: "node --watch server.js"
+    env_file: ".env.db"
+    volumes:
+      - .:/app
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      task-db:
+        condition: "service_healthy"
+
+volumes:
+  task-db-data:
+    external: true # make it reuse your EXISTING volume
