@@ -17,25 +17,35 @@ Every request that can increase that count (creating a task, or reopening a comp
 | Runtime        | Node.js 22                            |
 | Framework      | Express 5                             |
 | Database       | PostgreSQL 17 (`pg` connection pool)  |
+| Reverse proxy  | Nginx                                 |
 | Infrastructure | Docker, Docker Compose, Ubuntu Server |
 
 ## Architecture
 
 ```
-request → router → validation middleware → controller → service → repository → PostgreSQL
-                                                  ↓ (any error)
-                                           error handler
+client → Nginx (:8080) → Express (api:3000) → PostgreSQL (task-db:5432)
 ```
 
-| Layer                        | Responsibility                                                   |
-| ---------------------------- | ---------------------------------------------------------------- |
-| `routes/`                    | Map method + path to a validator chain and a controller          |
-| `middleware/validate.js`     | Check and normalise input; store clean values on `req.validated` |
-| `controllers/`               | Translate between HTTP and the service layer                     |
-| `services/`                  | Business rules and transactions                                  |
-| `repositories/`              | SQL only; return data, `null` or a boolean                       |
-| `db/transaction.js`          | `withTransaction()` helper with retries                          |
-| `middleware/errorHandler.js` | One place that turns errors into HTTP responses                  |
+Only Nginx publishes a port, and only on `127.0.0.1`. Express and PostgreSQL are reachable only inside the Compose network.
+
+Inside Express:
+
+```
+router → validation middleware → controller → service → repository → PostgreSQL
+                                        ↓ (any error, or no route matched)
+                                  error handler
+```
+
+| Layer                        | Responsibility                                                                           |
+| ---------------------------- | ---------------------------------------------------------------------------------------- |
+| `nginx/default.conf`         | Forward `/api/` to Express, add `X-Forwarded-*` headers, answer everything else with 404 |
+| `routes/`                    | Map method + path to a validator chain and a controller                                  |
+| `middleware/validate.js`     | Check and normalise input; store clean values on `req.validated`                         |
+| `controllers/`               | Translate between HTTP and the service layer                                             |
+| `services/`                  | Business rules and transactions                                                          |
+| `repositories/`              | SQL only; return data, `null` or a boolean                                               |
+| `db/transaction.js`          | `withTransaction()` helper with retries                                                  |
+| `middleware/errorHandler.js` | One place that turns errors into HTTP responses                                          |
 
 ---
 
@@ -57,28 +67,40 @@ docker volume create task-db-data
 # 3. Install dependencies inside the Node container
 docker compose run --rm api npm ci
 
-# 4. Start the API and the database
+# 4. Start Nginx, the API and the database
 docker compose up -d
 ```
 
 On the first start, PostgreSQL runs `db/init/001_create_tasks.sql` to create the `tasks` table. This happens only when the database volume is empty.
 
-The API is available at `http://localhost:3000`. It is bound to `127.0.0.1` only, so it is not reachable from other machines.
+The API is available at `http://localhost:8080/api/tasks`, through Nginx. Port 8080 is bound to `127.0.0.1` only, so it is not reachable from other machines. Express has no published port, so it cannot be reached directly.
 
 ### Useful commands
 
 ```bash
 docker compose ps                    # status (task-db should show "healthy")
 docker compose logs -f api           # follow API logs
+docker compose logs -f nginx         # follow Nginx access and error logs
 docker compose exec task-db psql -U taskuser -d taskdb   # open psql
 docker compose down                  # stop and remove containers (data is kept)
 ```
+
+### Changing the Nginx config
+
+Nginx reads `nginx/default.conf` only when it starts or reloads. `docker compose up -d` does not apply edits to this file, because `compose.yaml` itself has not changed.
+
+```bash
+docker compose exec nginx nginx -t          # test the config first
+docker compose exec nginx nginx -s reload   # apply it without downtime
+```
+
+If the reload fails, Nginx keeps running with the previous config.
 
 ---
 
 ## API
 
-Base path: `/api/tasks`
+Base URL: `http://localhost:8080/api/tasks`
 
 | Method   | Path   | Body                                          | Success             | Possible errors            |
 | -------- | ------ | --------------------------------------------- | ------------------- | -------------------------- |
@@ -104,24 +126,34 @@ Base path: `/api/tasks`
 | Status | When                                                                 |
 | ------ | -------------------------------------------------------------------- |
 | `400`  | Invalid input or malformed JSON                                      |
-| `404`  | Task does not exist                                                  |
+| `404`  | Task does not exist, or no route matches the URL                     |
 | `409`  | The request would exceed 10 incomplete tasks                         |
 | `503`  | The transaction still conflicted after all retries. Retry later      |
 | `500`  | Unexpected server error. Internal details are logged, never returned |
+| `502`  | Returned by Nginx when the API container is not reachable            |
 
 ### Examples
 
 ```bash
 # Create a task
-curl -X POST http://localhost:3000/api/tasks \
+curl -X POST http://localhost:8080/api/tasks \
   -H "Content-Type: application/json" \
   -d '{"title":"Learn Docker Compose"}'
 
 # Complete a task
-curl -X PATCH http://localhost:3000/api/tasks/1 \
+curl -X PATCH http://localhost:8080/api/tasks/1 \
   -H "Content-Type: application/json" \
   -d '{"completed":true}'
 ```
+
+---
+
+## Reverse proxy notes
+
+- `proxy_pass http://api:3000;` has **no trailing slash**, so Express receives the full original path (`/api/tasks`). With a trailing slash, Nginx would strip the `/api/` prefix and Express would receive `/tasks`.
+- Nginx reaches Express by its Compose **service name**. `localhost` inside the Nginx container would mean the Nginx container itself.
+- Nginx looks up `api` when it loads its config. If the `api` container is recreated with a new internal IP, reload Nginx to avoid 502 responses.
+- `server_tokens off` hides the Nginx version, and Express's `X-Powered-By` header is disabled, so responses do not reveal software versions.
 
 ---
 
@@ -163,10 +195,11 @@ Under heavy contention on a single rule, `SERIALIZABLE` discards work: the 10-re
 | `v3-error-handler` | Centralised error handling                                            |
 | `v4-validation`    | Validation middleware                                                 |
 | `v5-compose`       | Docker Compose setup, database init script                            |
+| `v6-nginx`         | Nginx reverse proxy in front of Express; JSON 404 for unknown routes  |
 
 ## Roadmap
 
-- [ ] Nginx reverse proxy
+- [x] Nginx reverse proxy
 - [ ] Database migrations
 - [ ] CI with GitHub Actions
 - [ ] Deployment to AWS

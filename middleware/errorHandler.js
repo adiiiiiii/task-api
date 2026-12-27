@@ -15,6 +15,11 @@ const ERROR_MAP = {
     level: "warn",
     message: "Service busy, please try again",
   },
+  ROUTE_NOT_FOUND: {
+    status: 404,
+    level: "info",
+    message: "Route not found",
+  },
 };
 
 const INTERNAL_ERROR = {
