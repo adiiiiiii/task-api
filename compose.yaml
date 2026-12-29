@@ -18,7 +18,7 @@ services:
     command: "node --watch server.js"
     env_file: ".env.db"
     volumes:
-      - .:/app
+      - .:/app 
     depends_on:
       task-db:
         condition: "service_healthy"
