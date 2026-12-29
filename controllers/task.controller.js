@@ -23,7 +23,7 @@ const getTaskById = async (req, res) => {
       message: "Task not found!",
     });
   }
-  return res.status(200).json(task);
+  return res.status(200).json(task;
 };
 
 const createTask = async (req, res) => {
