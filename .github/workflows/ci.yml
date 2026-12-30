@@ -24,6 +24,9 @@ jobs:
       - name: Syntax check all JS files
         run: git ls-files '*.js' | xargs -t -n1 node --check
 
+      - name: Lint
+        run: npm run lint
+
       - name: Validate compose.yaml
         run: |
           cp .env.db.example .env.db
