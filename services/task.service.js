@@ -1,15 +1,12 @@
-const pool = require("../db");
 const { withTransaction } = require("../db/transaction");
 const {
   countIncomplete,
   create,
   update,
-  findByIdForUpdate,
   findById,
 } = require("../repositories/task.repository");
 
 const MAX_INCOMPLETE_TASK = 10;
-const INCOMPLETE_TASK_LIMIT_LOCK = 1001;
 
 const createTask = async (title) => {
   return withTransaction(
